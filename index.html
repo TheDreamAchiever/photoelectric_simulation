@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Photoelectric Effect Simulation</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.6.0/p5.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      background: #f0f0f0;
+      margin: 0;
+      padding: 20px;
+      text-align: center;
+      transition: background 0.3s, color 0.3s;
+    }
+    body.dark {
+      background: #121212;
+      color: #eee;
+    }
+    h1 { color: #333; }
+    .controls {
+      margin: 20px auto;
+      display: flex;
+      justify-content: center;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    label { font-weight: bold; }
+    #torchButton, #resetButton, #saveGraphButton {
+      padding: 10px 20px;
+      font-size: 18px;
+      background-color: #ffcc00;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      margin: 10px;
+    }
+    #canvas-container { margin-top: 20px; }
+    #infoPanel { margin-top: 20px; font-size: 16px; }
+    canvas {
+      margin-top: 30px;
+      background: #fff;
+      border: 1px solid #ccc;
+    }
+  </style>
+</head>
+<body>
+  <h1>🔆 Photoelectric Effect Simulation</h1>
+
+  <div class="controls">
+    <label>
+      Frequency: <span id="freqValue">5 ×10¹⁴ Hz</span><br />
+      <input type="range" id="freqSlider" min="1" max="30" value="5" />
+    </label>
+
+    <label>
+      Intensity: <span id="intensityValue">5 units</span><br />
+      <input type="range" id="intensitySlider" min="1" max="50" value="5" />
+    </label>
+
+    <label>
+      Metal:
+      <select id="metalSelect">
+        <option value="2.3">Sodium (φ = 2.3 eV)</option>
+        <option value="4.3">Zinc (φ = 4.3 eV)</option>
+        <option value="5.6">Platinum (φ = 5.6 eV)</option>
+      </select>
+    </label>
+  </div>
+
+  <button id="torchButton">🔦 Turn On Torch</button>
+  <button id="resetButton">🔄 Reset Simulation</button>
+  <button id="saveGraphButton">💾 Save Graph</button>
+
+  <label>
+    <input type="checkbox" id="darkModeToggle" />
+    Dark Mode
+  </label>
+
+  <div id="canvas-container"></div>
+
+  <div id="infoPanel">
+    <p><strong>Photon Energy:</strong> <span id="energyValue">0 eV</span></p>
+    <p><strong>Work Function (φ):</strong> <span id="phiValue">0 eV</span></p>
+    <p><strong>Kinetic Energy:</strong> <span id="keValue">0 eV</span></p>
+    <p><strong>Threshold Frequency:</strong> <span id="thresholdValue">0 ×10¹⁴ Hz</span></p>
+    <p><strong>Wavelength:</strong> <span id="wavelengthValue">0 nm</span></p>
+    <p><strong>Light Color:</strong> <span id="colorValue">—</span></p>
+    <p><strong>Current:</strong> <span id="currentValue">0 units</span></p>
+    <p><strong>Electrons/sec:</strong> <span id="electronCount">0</span></p>
+  </div>
+
+  <canvas id="graphCanvas" width="600" height="300"></canvas>
+  <canvas id="currentGraphCanvas" width="600" height="300"></canvas>
+
+  <script>
+    let freqSlider, intensitySlider, metalSelect;
+    let h = 4.14e-15, c = 3e8;
+    let electrons = [], photons = [];
+    let torchOn = false, graph, currentGraph;
+    let electronsPerSecond = 0, lastEmissionTime = 0, darkMode = false;
+
+    function setup() {
+      let canvas = createCanvas(800, 400);
+      canvas.parent("canvas-container");
+
+      freqSlider = select("#freqSlider");
+      intensitySlider = select("#intensitySlider");
+      metalSelect = select("#metalSelect");
+
+      select("#torchButton").mousePressed(() => {
+        torchOn = !torchOn;
+        select("#torchButton").html(torchOn ? "🔦 Torch ON" : "🔦 Turn On Torch");
+      });
+
+      select("#resetButton").mousePressed(() => {
+        electrons = [];
+        photons = [];
+        electronsPerSecond = 0;
+        freqSlider.value(5);
+        intensitySlider.value(5);
+        metalSelect.value("2.3");
+        graph.data.labels = [];
+        graph.data.datasets[0].data = [];
+        graph.update();
+        currentGraph.data.labels = [];
+        currentGraph.data.datasets[0].data = [];
+        currentGraph.update();
+      });
+
+      select("#darkModeToggle").changed(() => {
+        darkMode = select("#darkModeToggle").checked();
+        document.body.classList.toggle("dark", darkMode);
+      });
+
+      select("#saveGraphButton").mousePressed(() => {
+        let link = document.createElement("a");
+        link.download = "kinetic_energy_graph.png";
+        link.href = document.getElementById("graphCanvas").toDataURL();
+        link.click();
+      });
+
+      setupGraph();
+      setupCurrentGraph();
+    }
+
+    function draw() {
+      background(darkMode ? 30 : 255);
+
+      let freq = freqSlider.value() * 1e14;
+      let intensity = intensitySlider.value();
+      let phi = parseFloat(metalSelect.value());
+      let energy = h * freq;
+      let KE = energy - phi;
+      let thresholdFreq = phi / h;
+      let wavelength = c / freq * 1e9;
+      let current = KE > 0 ? intensity : 0;
+
+      select("#freqValue").html(freqSlider.value() + " ×10¹⁴ Hz");
+      select("#intensityValue").html(intensity + " units");
+      select("#energyValue").html(nf(energy, 0, 2) + " eV");
+      select("#phiValue").html(phi + " eV");
+      select("#keValue").html(KE > 0 ? nf(KE, 0, 2) + " eV" : "0 eV");
+      select("#thresholdValue").html(nf(thresholdFreq / 1e14, 0, 2) + " ×10¹⁴ Hz");
+      select("#wavelengthValue").html(nf(wavelength, 0, 0) + " nm");
+      select("#colorValue").html(getColorName(wavelength));
+      select("#currentValue").html(current + " units");
+      select("#electronCount").html(nf(electronsPerSecond, 0, 1));
+
+      if (wavelength > 700 || wavelength < 380) {
+        fill(255, 0, 0);
+        text("⚠️ Non-visible light (IR/UV)", 300, 50);
+      }
+
+      drawSetup();
+      drawTorch();
+      simulatePhotons(wavelength);
+      simulateEffect(freq, intensity, phi, KE);
+      updateElectrons();
+    }
+
+    function drawSetup() {
+      fill(100);
+      rect(500, 150, 20, 200);
+      fill(0);
+      textSize(14);
+      text("Metal Surface", 510, 270);
+    }
+
+    function drawTorch() {
+      push();
+      translate(100, 180);
+      rotate(radians(120));
+      textSize(32);
+      text("🔦", 0, 0);
+      pop();
+    }
+
+    function simulatePhotons(wavelength) {
+      if (!torchOn) return;
+
+      if (frameCount % 10 === 0) {
+        let intensity = intensitySlider.value();
+        for (let i = 0; i < intensity; i++) {
+          photons.push({ x: 150, y: 200, vx: random(3, 5), vy: random(-1, 1) });
+        }
+      }
+
+      fill(getPhotonColor(wavelength));
+      for (let p of photons) {
+        ellipse(p.x, p.y, 8, 8);
+        p.x += p.vx; p.y += p.vy;
+      }
+      photons = photons.filter(p => p.x < 500);
+    }
+
+    function getPhotonColor(wavelength) {
+      if (wavelength > 700) return color(200);
+      if (wavelength > 620) return color(255, 0, 0);
+      if (wavelength > 580) return color(255, 102, 0);
+      if (wavelength > 500) return color(255, 255, 0);
+      if (wavelength > 450) return color(0, 255, 0);
+      if (wavelength >= 380) return color(0, 0, 255);
+      return color(150);
+    }
+
+    function getColorName(wavelength) {
+      if (wavelength > 700) return "Infrared";
+      if (wavelength > 620) return "Red";
+      if (wavelength > 580) return "Orange";
+      if (wavelength > 500) return "Yellow";
+      if (wavelength > 450) return "Green";
+      if (wavelength >= 380) return "Blue/Violet";
+      return "Ultraviolet";
+    }
+
+    function simulateEffect(freq, intensity, phi, KE) {
+      if (torchOn && KE > 0 && frameCount % 30 === 0) {
+        let now = millis();
+        let delta = (now - lastEmissionTime) / 1000;
+        if (delta > 0) {
+          electronsPerSecond = intensity / delta;
+          lastEmissionTime = now;
+        }
+
+        for (let i = 0; i < intensity; i++) {
+          electrons.push({
+            x: 520,
+            y: 180 - i * 5,
+            vx: random(2, 4) * KE * 10,
+            vy: random(-1, 1)
+          });
+        }
+        fill(0);
+        textSize(18);
+        text("Electrons Ejected!", 480, 130); // slower, clearly visible
+      } else if (torchOn && KE <= 0) {
+        electronsPerSecond = 0;
+        fill(150, 0, 0);
+        text("No Emission (Below Threshold)", 420, 130);
+      }
+
+      updateGraph(freqSlider.value(), KE > 0 ? KE : 0);
+      updateCurrentGraph(intensity, KE > 0 ? intensity : 0);
+    }
+
+    function updateElectrons() {
+      for (let e of electrons) {
+        fill(0, 0, 255);
+        ellipse(e.x, e.y, 10, 10);
+        e.x += e.vx * 0.05;
+        e.y += e.vy;
+      }
+      electrons = electrons.filter(e => e.x < width);
+    }
+
+    function setupGraph() {
+      const ctx = document.getElementById("graphCanvas").getContext("2d");
+      graph = new Chart(ctx, {
+        type: "line",
+        data: { labels: [], datasets: [{ label: "Kinetic Energy (eV)", data: [], borderColor: "blue", fill: false }] },
+        options: { scales: { x: { title: { display: true, text: "Frequency (×10¹⁴ Hz)" } }, y: { title: { display: true, text: "Kinetic Energy (eV)" }, beginAtZero: true } } }
+      });
+    }
+
+    function setupCurrentGraph() {
+      const ctx = document.getElementById("currentGraphCanvas").getContext("2d");
+      currentGraph = new Chart(ctx, {
+        type: "line",
+        data: { labels: [], datasets: [{ label: "Current (units)", data: [], borderColor: "green", fill: false }] },
+        options: { scales: { x: { title: { display: true, text: "Intensity" } }, y: { title: { display: true, text: "Current" }, beginAtZero: true } } }
+      });
+    }
+
+    function updateGraph(freq, KE) {
+      if (graph.data.labels.length > 20) { graph.data.labels.shift(); graph.data.datasets[0].data.shift(); }
+      graph.data.labels.push(freq); graph.data.datasets[0].data.push(KE); graph.update();
+    }
+
+    function updateCurrentGraph(intensity, current) {
+      if (currentGraph.data.labels.length > 20) { currentGraph.data.labels.shift(); currentGraph.data.datasets[0].data.shift(); }
+      currentGraph.data.labels.push(intensity); currentGraph.data.datasets[0].data.push(current); currentGraph.update();
+    }
+  </script>
+</body>
+</html>
